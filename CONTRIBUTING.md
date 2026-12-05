@@ -16,6 +16,8 @@ Needs Windows 11 and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dot
 dotnet run
 ```
 
+A build from `dotnet run` is a different exe, so it takes over from a DeskNotes you already have running. Start yours again when you are done. Debug builds never change Start with Windows.
+
 ## Checking your change
 
 CI builds the app, runs the tests, and publishes both exes. Run the tests with:

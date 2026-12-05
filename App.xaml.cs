@@ -38,8 +38,12 @@ public partial class App : Application
             return;
         }
 
+        // A replace signal meant for the copy before us can still be set if that copy quit on its own
+        // first. Left set, the watcher below would read it and quit this copy too, leaving none running.
+        // Cleared before running.txt names us, so no later launch can have signalled us yet.
+        _replace.Reset();
         PublishRunningPath();
-        ClearStaleStartup();
+        FollowExeInStartup();
         // Before the notes load, so a replace signal during startup still quits this copy.
         new Thread(WatchSignals) { IsBackground = true, Name = "DeskNotes.Signals" }.Start();
 
@@ -114,7 +118,9 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    // The thread is background, so quitting does not wait on it. Shutdown is safe from this thread.
+    // The thread is background, so quitting does not wait on it. Shutdown has to run on the UI thread:
+    // called from here, WPF throws and the process crashes instead of quitting, skipping OnExit and the
+    // last save.
     private void WatchSignals()
     {
         if (_show is null || _replace is null) return;
@@ -126,7 +132,7 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(ShowAll);
             else
             {
-                Shutdown();
+                Dispatcher.BeginInvoke(() => Shutdown());
                 return;
             }
         }
@@ -236,20 +242,31 @@ public partial class App : Application
         }
     }
 
-    // The menu hides the tick when the path is an old copy. Leaving the value would still start that copy at login.
-    private static void ClearStaleStartup()
+    // Start with Windows was turned on for another copy of the exe (an older download, say). The user
+    // still wants DeskNotes at login, so point the entry at this copy instead of leaving it on the old one.
+    // Debug builds leave it alone: a `dotnet run` from bin\ must not move login onto a build folder.
+    private static void FollowExeInStartup()
     {
-        if (Environment.ProcessPath is null) return;
+#if !DEBUG
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-            if (key?.GetValue(RunName) is not string registered || RegisteredExe(registered)) return;
-            key.DeleteValue(RunName, throwOnMissingValue: false);
+            if (StartupValueFor(key?.GetValue(RunName) as string, Environment.ProcessPath) is { } value)
+                key!.SetValue(RunName, value);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
             NoteStore.Log($"Could not update Start with Windows: {ex.Message}");
         }
+#endif
+    }
+
+    /// <summary>The Run value to write so login starts this exe, or null to leave it as it is.</summary>
+    internal static string? StartupValueFor(string? registered, string? exe)
+    {
+        // Off stays off; a value that already names this exe needs nothing.
+        if (string.IsNullOrWhiteSpace(registered) || string.IsNullOrWhiteSpace(exe)) return null;
+        return SameExePath(registered, exe) ? null : "\"" + exe + "\"";
     }
 
     private static bool RegisteredExe(string registered) => SameExePath(registered, Environment.ProcessPath);
