@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - After hiding every note and making a new one, show/hide hides again instead of showing them all.
 - Deleting that new note, the next show/hide brings the hidden notes back.
 - A note that cannot be saved is written to `error.log`, once when it starts failing and once when it saves again.
+- Moving or resizing a note no longer writes over text added to its file in another editor. The note on screen shows the new text, and if both sides changed it, the other version is kept in the trash folder.
 
 ## [0.2.0] - 2026-10-27
 

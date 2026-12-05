@@ -19,6 +19,7 @@ public partial class App : Application
     private EventWaitHandle? _show;
     private Forms.NotifyIcon? _tray;
     private Hotkeys? _hotkeys;
+    private FileSystemWatcher? _watcher;
     private bool _hidden;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -48,6 +49,7 @@ public partial class App : Application
             notes.Add(new Note { Text = "Right-click for layer, colour and size.\nDrag by the edge. Ctrl+wheel resizes text." });
 
         foreach (var n in notes) Open(n);
+        WatchNotesFolder();
         _hotkeys = new Hotkeys(() => NewNote(atCursor: true), ToggleAll);
         BuildTray();
         // After the notes exist, so a signal that arrived during startup still shows them.
@@ -64,6 +66,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         foreach (var w in _open) w.FlushSave();
+        _watcher?.Dispose();
         _hotkeys?.Dispose();
         _tray?.Dispose();
         base.OnExit(e);
@@ -77,6 +80,32 @@ public partial class App : Application
             if (Dispatcher.HasShutdownStarted) return;
             Dispatcher.BeginInvoke(ShowAll);
         }
+    }
+
+    // Notes are plain files that Obsidian or Notepad can edit while DeskNotes runs. Show those edits
+    // on the note straight away, so the next thing typed there builds on them instead of an old copy.
+    // Missed events (a full buffer) are fine: every save checks the file before writing.
+    private void WatchNotesFolder()
+    {
+        _watcher = new FileSystemWatcher(NoteStore.NotesDir, "*.md")
+        {
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
+        };
+        _watcher.Changed += (_, e) => NoteFileChanged(e.FullPath);
+        _watcher.Created += (_, e) => NoteFileChanged(e.FullPath);
+        _watcher.Renamed += (_, e) => NoteFileChanged(e.FullPath);
+        _watcher.EnableRaisingEvents = true;
+    }
+
+    // Runs on a thread-pool thread; the windows belong to the UI thread.
+    private void NoteFileChanged(string path)
+    {
+        var id = Path.GetFileNameWithoutExtension(path);
+        Dispatcher.BeginInvoke(() =>
+        {
+            foreach (var w in _open)
+                if (w.Note.Id == id) w.QueueReload();
+        });
     }
 
     private void ShowAll()

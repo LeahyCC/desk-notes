@@ -138,6 +138,92 @@ public sealed class NoteStoreTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Moving_a_note_keeps_text_added_in_another_editor()
+    {
+        NoteStore.Save(new Note { Text = "original" });
+        var note = Only();
+        EditOutside(note, "original", "original\nadded in Obsidian");
+
+        note.X = 500; // the user drags the note
+        var textChanged = NoteStore.Save(note);
+
+        var saved = Only();
+        Assert.Equal("original\nadded in Obsidian", saved.Text);
+        Assert.Equal(500, saved.X);
+        Assert.True(textChanged);
+        Assert.Equal("original\nadded in Obsidian", note.Text);
+        Assert.False(Directory.Exists(NoteStore.TrashDir));
+    }
+
+    [Fact]
+    public void Text_changed_in_both_places_keeps_both()
+    {
+        NoteStore.Save(new Note { Text = "original" });
+        var note = Only();
+        EditOutside(note, "original", "theirs");
+
+        note.Text = "ours";
+        Assert.False(NoteStore.Save(note));
+
+        Assert.Equal("ours", Only().Text);
+        var copy = Assert.Single(Directory.GetFiles(NoteStore.TrashDir, $"{note.Id}-conflict-*.md"));
+        Assert.EndsWith("theirs", File.ReadAllText(copy));
+    }
+
+    [Fact]
+    public void Enter_typed_in_the_note_is_not_a_conflict()
+    {
+        // The TextBox types CRLF; the file holds LF. That alone must not count as a change in DeskNotes.
+        var note = new Note { Text = "a\r\nb" };
+        NoteStore.Save(note);
+        EditOutside(note, "a\nb", "a\nb\nc");
+
+        note.Y = 300;
+        NoteStore.Save(note);
+
+        Assert.Equal("a\nb\nc", Only().Text);
+        Assert.False(Directory.Exists(NoteStore.TrashDir));
+    }
+
+    [Fact]
+    public void Absorb_picks_up_an_outside_edit_and_new_tags_without_saving()
+    {
+        NoteStore.Save(new Note { Text = "original" });
+        var note = Only();
+        var path = Path.Combine(NoteStore.NotesDir, note.Id + ".md");
+        var edited = File.ReadAllText(path).Replace("---\noriginal", "tags: [x]\n---\nnew text");
+        File.WriteAllText(path, edited);
+
+        Assert.True(NoteStore.Absorb(note, NoteStore.ReadRaw(note)!));
+
+        Assert.Equal("new text", note.Text);
+        Assert.Equal(new[] { "tags: [x]" }, note.OtherFrontmatter);
+        Assert.Equal(edited, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Our_own_save_is_not_an_outside_edit()
+    {
+        var note = new Note { Text = "one" };
+        NoteStore.Save(note);
+        note.Text = "two";
+        NoteStore.Save(note);
+
+        Assert.False(NoteStore.Absorb(note, NoteStore.ReadRaw(note)!));
+        Assert.Equal("two", Only().Text);
+        Assert.False(Directory.Exists(NoteStore.TrashDir));
+    }
+
+    // Changes the note's text in its file the way another editor would, behind DeskNotes' back.
+    private static void EditOutside(Note note, string from, string to)
+    {
+        var path = Path.Combine(NoteStore.NotesDir, note.Id + ".md");
+        var raw = File.ReadAllText(path);
+        Assert.EndsWith(from, raw);
+        File.WriteAllText(path, raw[..^from.Length] + to);
+    }
+
     private static Note Only()
     {
         var all = NoteStore.LoadAll();

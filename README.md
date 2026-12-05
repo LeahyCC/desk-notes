@@ -59,6 +59,8 @@ The dot in the top-left corner shows the layer: orange stay topmost, amber topmo
 
 Notes are plain markdown in `%APPDATA%\DeskNotes\notes\`, one file per note, with position and look in a frontmatter block. Deleted notes move to `%APPDATA%\DeskNotes\trash\`. Frontmatter lines DeskNotes does not use (Obsidian tags, say) are kept when it saves.
 
+You can edit a note file in another editor while DeskNotes runs. The note on screen picks up the new text. If the same note was also changed in DeskNotes before it could save, DeskNotes keeps its own text and puts the other version in the trash folder as `<id>-conflict-<time>.md`. Position, size and look always come from DeskNotes.
+
 ```
 ---
 x: 1850

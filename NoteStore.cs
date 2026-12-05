@@ -43,7 +43,10 @@ public static class NoteStore
         {
             try
             {
-                list.Add(Parse(File.ReadAllText(file), Path.GetFileNameWithoutExtension(file)));
+                var raw = File.ReadAllText(file);
+                var note = Parse(raw, Path.GetFileNameWithoutExtension(file));
+                note.SyncedRaw = raw;
+                list.Add(note);
             }
             catch (Exception ex)
             {
@@ -56,17 +59,86 @@ public static class NoteStore
 
     // Written beside the note, flushed, then swapped in, so a crash or power cut mid-write
     // leaves the old file whole instead of a truncated one.
-    public static void Save(Note n)
+    // Edits another editor made since the last sync are merged in first (see Absorb), so moving a
+    // note does not write over a line added in Obsidian. Returns true when that changed n.Text.
+    public static bool Save(Note n)
     {
         Directory.CreateDirectory(NotesDir);
         var path = PathFor(n);
+        var textChanged = ReadRaw(n) is { } onDisk && Absorb(n, onDisk);
+
+        var raw = Format(n);
         var tmp = path + ".tmp";
         using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            f.Write(Encoding.UTF8.GetBytes(Format(n)));
+            f.Write(Encoding.UTF8.GetBytes(raw));
             f.Flush(flushToDisk: true);
         }
         File.Move(tmp, path, overwrite: true);
+        n.SyncedRaw = raw;
+        return textChanged;
+    }
+
+    /// <summary>The note's file as it is on disk now, or null if there is none.</summary>
+    public static string? ReadRaw(Note n)
+    {
+        var path = PathFor(n);
+        return File.Exists(path) ? File.ReadAllText(path) : null;
+    }
+
+    /// <summary>
+    /// Folds a change another editor made to the file into the open note. Returns true when n.Text changed.
+    ///
+    ///   text changed outside only        take the outside text
+    ///   text changed in DeskNotes only   keep ours
+    ///   changed in both, differently     keep ours; the outside version goes to the trash folder as a
+    ///                                    conflict copy, so neither is lost
+    ///
+    /// Unknown frontmatter (tags) follows the same rule. Position, size and look stay as DeskNotes has them.
+    /// </summary>
+    internal static bool Absorb(Note n, string onDisk)
+    {
+        // Nothing synced yet (a new note), or the file is what we last saw: no outside change.
+        if (n.SyncedRaw is null || onDisk == n.SyncedRaw) return false;
+
+        var before = Parse(n.SyncedRaw, n.Id);
+        var theirs = Parse(onDisk, n.Id);
+        var textChanged = false;
+
+        var theirText = !SameText(theirs.Text, before.Text);
+        var ourText = !SameText(n.Text, before.Text);
+        if (theirText && !ourText)
+        {
+            n.Text = theirs.Text;
+            textChanged = true;
+        }
+        else if (theirText && !SameText(theirs.Text, n.Text))
+        {
+            KeepConflictCopy(n, onDisk);
+        }
+
+        if (!theirs.OtherFrontmatter.SequenceEqual(before.OtherFrontmatter)
+            && n.OtherFrontmatter.SequenceEqual(before.OtherFrontmatter))
+        {
+            n.OtherFrontmatter.Clear();
+            n.OtherFrontmatter.AddRange(theirs.OtherFrontmatter);
+        }
+
+        // The outside version is now the base: a later change is measured against it, not the old one.
+        n.SyncedRaw = onDisk;
+        return textChanged;
+    }
+
+    // The TextBox types CRLF for Enter, and files are read back with LF. Both are the same text.
+    private static bool SameText(string a, string b) => a.Replace("\r\n", "\n") == b.Replace("\r\n", "\n");
+
+    private static void KeepConflictCopy(Note n, string onDisk)
+    {
+        Directory.CreateDirectory(TrashDir);
+        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        var copy = Path.Combine(TrashDir, $"{n.Id}-conflict-{stamp}.md");
+        File.WriteAllText(copy, onDisk);
+        Log($"Note {n.Id} was changed in DeskNotes and in another editor. Kept DeskNotes' text; the other is in {copy}");
     }
 
     public static void Trash(Note n)
