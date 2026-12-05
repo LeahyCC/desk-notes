@@ -33,6 +33,7 @@ Before you open a pull request, try your change by hand too. Depending on what i
 - A second monitor, if you have one
 - Start the exe again while the notes are hidden
 - Run a copy from another folder and the first one quits
+- Edit a note's file in Notepad while DeskNotes runs, then drag the note: the new text stays
 
 ## Pull requests
 

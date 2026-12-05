@@ -70,6 +70,8 @@ The dot in the top-left corner shows the layer: orange stay topmost, amber topmo
 
 Notes are plain markdown in `%APPDATA%\DeskNotes\notes\`, one file per note, with position and look in a frontmatter block. Deleted notes move to `%APPDATA%\DeskNotes\trash\`. Frontmatter lines DeskNotes does not use (Obsidian tags, say) are kept when it saves.
 
+You can edit a note file in another editor while DeskNotes runs. The note on screen picks up the new text. If the same note was also changed in DeskNotes before it could save, DeskNotes keeps its own text and puts the other version in the trash folder as `<id>-conflict-<time>.md`. Position, size and look always come from DeskNotes.
+
 ```
 ---
 x: 1850
@@ -88,7 +90,7 @@ Note text here.
 
 You can edit these by hand while DeskNotes is closed. A value it can't read falls back to the default. Notes saved on a monitor that is no longer there come back on the main one when DeskNotes starts, stepped apart so they do not sit in one pile.
 
-If DeskNotes crashes, or a note file cannot be read, it writes what happened to `%APPDATA%\DeskNotes\error.log`. The other notes still open. While it is running it also writes `running.txt` in that folder, and removes the file on quit.
+If DeskNotes crashes, or a note file cannot be read or saved, it writes what happened to `%APPDATA%\DeskNotes\error.log`. The other notes still open. While it is running it also writes `running.txt` in that folder, and removes the file on quit.
 
 ## How the layers work
 

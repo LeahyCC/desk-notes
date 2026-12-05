@@ -36,6 +36,8 @@ public partial class NoteWindow : Window
     private readonly ZOrder _z;
     private readonly ClickThrough _clickThrough;
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    // Editors write a file in bursts (truncate, write, rename). Read it once the burst is over.
+    private readonly DispatcherTimer _reload = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly SolidColorBrush _fill = new();
     private readonly SolidColorBrush _edge = new();
 
@@ -50,6 +52,7 @@ public partial class NoteWindow : Window
         Width = Math.Max(note.W, MinWidth);
         Height = Math.Max(note.H, MinHeight);
         _save.Tick += (_, _) => SaveNow();
+        _reload.Tick += (_, _) => ReloadFromDisk();
         KeepOnScreen();
         ApplyLock();
         if (!IsColor(note.Color)) note.Color = Palette[0].Hex;
@@ -109,16 +112,23 @@ public partial class NoteWindow : Window
         _save.Start();
     }
 
+    // True while saves keep failing, so the log gets one line per run of failures, not one every retry.
+    private bool _saveFailing;
+
     private void SaveNow()
     {
         _save.Stop();
         try
         {
-            NoteStore.Save(Note);
+            if (NoteStore.Save(Note)) ShowText();
+            if (_saveFailing) NoteStore.Log($"Saved note {Note.Id} again after earlier failures.");
+            _saveFailing = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Something else has the file open (a sync tool, a virus scan). Try again shortly, do not crash.
+            if (!_saveFailing) NoteStore.Log($"Could not save note {Note.Id}, retrying: {ex.Message}");
+            _saveFailing = true;
             QueueSave();
         }
     }
@@ -130,7 +140,43 @@ public partial class NoteWindow : Window
     }
 
     /// <summary>Drops a waiting change. Called on delete, or the timer would write the note straight back.</summary>
-    public void CancelSave() => _save.Stop();
+    public void CancelSave()
+    {
+        _save.Stop();
+        _reload.Stop();
+    }
+
+    /// <summary>The note's file changed on disk. Our own saves land here too; ReloadFromDisk ignores those.</summary>
+    public void QueueReload()
+    {
+        _reload.Stop();
+        _reload.Start();
+    }
+
+    private void ReloadFromDisk()
+    {
+        _reload.Stop();
+        try
+        {
+            if (NoteStore.ReadRaw(Note) is { } raw && NoteStore.Absorb(Note, raw)) ShowText();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The other editor still has the file open. The check before every save catches it later.
+        }
+    }
+
+    // True while the box is filled from the file, so that is not taken for typing.
+    private bool _showingFileText;
+
+    private void ShowText()
+    {
+        var caret = Editor.CaretIndex;
+        _showingFileText = true;
+        Editor.Text = Note.Text;
+        _showingFileText = false;
+        Editor.CaretIndex = Math.Min(caret, Editor.Text.Length);
+    }
 
     private void RememberGeometry()
     {
@@ -144,7 +190,7 @@ public partial class NoteWindow : Window
 
     private void Editor_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (!IsLoaded) return; // the constructor filling the box is not an edit
+        if (!IsLoaded || _showingFileText) return; // filling the box from the file is not an edit
         Note.Text = Editor.Text;
         QueueSave();
     }
