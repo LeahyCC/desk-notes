@@ -27,4 +27,9 @@ public sealed class Note
     public string Text { get; set; } = "";
     /// <summary>Frontmatter lines the app does not use, such as Obsidian tags. Written back as found.</summary>
     public List<string> OtherFrontmatter { get; } = new();
+    /// <summary>
+    /// The file as DeskNotes last read or wrote it. If the file on disk no longer matches, another
+    /// editor changed it, and its changes are merged in before the next save. Null until first synced.
+    /// </summary>
+    internal string? SyncedRaw { get; set; }
 }
