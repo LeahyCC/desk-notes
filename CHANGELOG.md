@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- The tray tooltip shows the version.
+- Starting a different DeskNotes exe quits the one that is running and starts the new one.
+
 ### Fixed
 
 - New note from a note's menu keeps that note's glass level.
@@ -11,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Deleting that new note, the next show/hide brings the hidden notes back.
 - A note that cannot be saved is written to `error.log`, once when it starts failing and once when it saves again.
 - Moving or resizing a note no longer writes over text added to its file in another editor. The note on screen shows the new text, and if both sides changed it, the other version is kept in the trash folder.
+- Start with Windows follows the exe that is running, so login does not start an old copy.
 
 ## [0.2.0] - 2026-10-27
 
